@@ -30,15 +30,15 @@ jobs:
           bash scripts/check-config-keys.sh
           git diff --check
       - name: Scheduler regressions
-        if: ${ !cancelled() && steps.source.outcome == 'success' }
+        if: ${{ !cancelled() && steps.source.outcome == 'success' }}
         run: sbt "agent/testOnly org.llm4s.agent.service.SchedulerSettingsSpec org.llm4s.agent.service.RunSchedulerSpec"
       - name: Formatting and Scalafix
-        if: ${ !cancelled() && steps.source.outcome == 'success' }
+        if: ${{ !cancelled() && steps.source.outcome == 'success' }}
         run: |
           sbt agent/scalafmt agent/Test/scalafmt "agent/scalafix --check" "agent/Test/scalafix --check"
           git diff --exit-code -- modules/agent/src/main/scala modules/agent/src/test/scala
       - name: Collect generated files
-        if: ${ !cancelled() && steps.source.outcome == 'success' }
+        if: ${{ !cancelled() && steps.source.outcome == 'success' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: scheduler-4560
