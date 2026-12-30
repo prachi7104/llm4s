@@ -1,0 +1,31 @@
+name: Scheduler configuration verification
+on:
+  push:
+    branches: [exp-llm4s-4560-snippet]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: cef809f807d6b135ea06cace646eb116bc175e74
+          persist-credentials: false
+      - name: Confirm exact candidate
+        id: source
+        run: |
+          test "$(git rev-parse HEAD)" = "cef809f807d6b135ea06cace646eb116bc175e74"
+          test "$(git rev-parse HEAD^{tree})" = "545973d26eb8d4982a2994f7b86cc6e356865492"
+          git diff --exit-code
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: sbt/setup-sbt@9491e4c02f17d1c7117b88ca1d882a6eb61c1895
+      - name: Verify the scheduled runs example
+        run: |
+          sbt samples/docSnippetsReport > "$RUNNER_TEMP/report"
+          grep -F "7a7c2d307f" "$RUNNER_TEMP/report"
+          sbt samples/Test/compile
