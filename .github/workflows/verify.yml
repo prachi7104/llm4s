@@ -1,0 +1,46 @@
+name: Scheduler configuration verification
+on:
+  push:
+    branches: [exp-llm4s-4560-format]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 75660f3a5baa0cba1ad5f5cf4ba10adb7f40cb2c
+          persist-credentials: false
+      - name: Confirm exact candidate
+        id: source
+        run: |
+          test "$(git rev-parse HEAD)" = "75660f3a5baa0cba1ad5f5cf4ba10adb7f40cb2c"
+          test "$(git rev-parse HEAD^{tree})" = "eba3e27fd404544778feae81c9397dab343fed1b"
+          git diff --exit-code
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: sbt/setup-sbt@9491e4c02f17d1c7117b88ca1d882a6eb61c1895
+      - name: Verify generated reference
+        run: bash scripts/check-config-keys.sh
+      - name: Formatting
+        run: sbt "scalafmtAll"
+      - name: Scalafix
+        if: ${{ !cancelled() && steps.source.outcome == 'success' }}
+        run: sbt "scalafixAll --check"
+      - name: Confirm no formatting changes
+        if: ${{ !cancelled() && steps.source.outcome == 'success' }}
+        run: git diff --exit-code
+      - name: Collect generated files
+        if: ${{ !cancelled() && steps.source.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: scheduler-4560
+          path: |
+            docs/reference/configuration-keys.md
+            modules/agent/src/main/scala/org/llm4s/config/SchedulerConfigLoader.scala
+            modules/agent/src/test/scala/org/llm4s/agent/service/SchedulerSettingsSpec.scala
+          retention-days: 3
