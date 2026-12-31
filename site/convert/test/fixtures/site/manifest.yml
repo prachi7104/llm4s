@@ -1,5 +1,0 @@
-skip:
-  - page: index.md
-    reason: the fixture's landing page
-  - page: gone.md
-    reason: a page this ref does not have, reported and not failed

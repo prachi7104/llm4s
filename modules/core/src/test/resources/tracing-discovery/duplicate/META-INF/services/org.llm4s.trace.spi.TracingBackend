@@ -1,3 +1,0 @@
-# Two backends claiming the same mode: TracingBackends.find refuses to choose between them.
-org.llm4s.trace.spi.fixtures.FixtureTracingBackend
-org.llm4s.trace.spi.fixtures.OtherFixtureTracingBackend

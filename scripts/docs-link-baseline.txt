@@ -1,4 +1,0 @@
-# Known-broken internal links in docs/, one `file -> target` per line (sorted, no line numbers).
-# Checked by scripts/check-docs-site-links.sh, which fails on a broken link that is not listed here AND on a
-# listed link that no longer breaks: fix a link, then delete its line. Never add a line to hide a new link.
-# Regenerate with `scripts/check-docs-site-links.sh --update-baseline` and review the diff.

@@ -1,3 +1,0 @@
-# A broken entry ahead of a working one: the working one must still be found.
-org.llm4s.trace.spi.fixtures.NoSuchTracingBackend
-org.llm4s.trace.spi.fixtures.FixtureTracingBackend
