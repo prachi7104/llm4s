@@ -1,0 +1,50 @@
+# The proposed GraphStore recall test. Runs 53102164354 and 53102744127 did the rest.
+name: verify-ideas-4-7-18
+on:
+  push:
+    branches: ['verify/ideas-4-7-18']
+permissions:
+  contents: read
+concurrency:
+  group: verify-ideas
+  cancel-in-progress: true
+jobs:
+  # GraphStore reads Adk4s from a fixed path, so only that path is changed here. In-memory store and fake models, then
+  # the existing time tests against a real Neo4j in a container.
+  graphstore:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: gruggiero/Adk4s
+          ref: e839c6787348607db9273df44e3dfdf4f94ee358
+          path: adk4s
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: gruggiero/graphStore
+          ref: 0d5aeac1d25e0d215703b3a2a76c141c399fc8c3
+          path: graphstore
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: sbt/setup-sbt@9491e4c02f17d1c7117b88ca1d882a6eb61c1895 # v1.6.1
+      - run: |
+          python3 ci/strip-verified.py adk4s/build.sbt
+          sed -i "s#/home/gruggiero/git/rs/adk4s#$PWD/adk4s#" graphstore/build.sbt
+          grep -n "val adk4sBase" graphstore/build.sbt
+          cp ci/RecallTextTest.scala graphstore/modules/episode/src/test/scala/io/gruggiero/graphstore/memory/
+      - name: The recall tests must all fail on unchanged code, with the project's own compiler rules
+        working-directory: graphstore
+        run: |
+          if sbt 'episode/testOnly *RecallTextTest' > out 2>&1; then cat out; exit 1; fi
+          sed -i 's/\x1b\[[0-9;]*m//g' out
+          grep -A14 "==> X" out | cut -c1-400 || true
+          grep "Failed: Total 3, Failed 3, Errors 0" out || { tail -60 out; exit 1; }
+      - name: Format
+        working-directory: graphstore
+        run: sbt 'episode/Test/scalafmtCheck' > out 2>&1 || true; ! grep -a "RecallTextTest.*formatted" out
