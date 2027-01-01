@@ -1,0 +1,37 @@
+# Micronaut beans for the Java client (llm4s/llm4s#4507), the generated files of the final tree. Throwaway: never part of the contribution.
+name: verify-micronaut
+on:
+  push:
+    branches: ['verify/micronaut']
+permissions:
+  contents: read
+concurrency:
+  group: verify-micronaut
+  cancel-in-progress: true
+jobs:
+  recheck:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/setup-build
+      - name: The generated files match the build
+        run: |
+          check() { if "$@" > one.log 2>&1; then echo "PASS $*"; else echo "FAIL $*"; cat one.log; fi >> checks.log; cat one.log >> all.log; }
+          for t in generateCiGraph generateModulesCatalogue generateCompatibilityMatrix; do
+            check scripts/retry-on-transient-network.sh sbt --client "$t"; done
+          git diff > generated.patch
+          check git diff --exit-code
+          check scripts/check-doc-front-matter.sh
+          check scripts/check-doc-versions.sh
+          cat checks.log
+          ! grep -q '^FAIL' checks.log
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: recheck
+          path: |
+            *.log
+            generated.patch
