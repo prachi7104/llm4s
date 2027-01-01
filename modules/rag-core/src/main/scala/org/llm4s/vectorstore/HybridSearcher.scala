@@ -200,18 +200,29 @@ final class HybridSearcher private (
     strategy: FusionStrategy = defaultStrategy,
     filter: Option[MetadataFilter] = None
   ): Result[Seq[HybridSearchResult]] =
+    observed(queryEmbedding, queryText, topK, strategy, filter, SearchObserver.none)
+
+  /** [[search]], with `observer` running each leg and the fusion (#4293). */
+  private[llm4s] def observed(
+    queryEmbedding: Array[Float],
+    queryText: String,
+    topK: Int,
+    strategy: FusionStrategy,
+    filter: Option[MetadataFilter],
+    observer: SearchObserver
+  ): Result[Seq[HybridSearchResult]] =
     strategy match {
       case FusionStrategy.VectorOnly =>
-        searchVectorOnly(queryEmbedding, topK, filter)
+        vectorHits(queryEmbedding, topK, filter, observer)
 
       case FusionStrategy.KeywordOnly =>
-        searchKeywordOnly(queryText, topK, filter)
+        keywordHits(queryText, topK, filter, observer)
 
       case rrf: FusionStrategy.RRF =>
-        searchWithRRF(queryEmbedding, queryText, topK, rrf.k, filter)
+        searchWithRRF(queryEmbedding, queryText, topK, rrf.k, filter, observer)
 
       case ws: FusionStrategy.WeightedScore =>
-        searchWithWeightedScore(queryEmbedding, queryText, topK, ws.vectorWeight, ws.keywordWeight, filter)
+        searchWithWeightedScore(queryEmbedding, queryText, topK, ws.vectorWeight, ws.keywordWeight, filter, observer)
     }
 
   /**
@@ -283,7 +294,17 @@ final class HybridSearcher private (
     topK: Int = 10,
     filter: Option[MetadataFilter] = None
   ): Result[Seq[HybridSearchResult]] =
-    vectorStore.search(queryEmbedding, topK, filter).map(_.map(HybridFusion.fromVector))
+    vectorHits(queryEmbedding, topK, filter, SearchObserver.none)
+
+  private def vectorHits(
+    queryEmbedding: Array[Float],
+    topK: Int,
+    filter: Option[MetadataFilter],
+    observer: SearchObserver
+  ): Result[Seq[HybridSearchResult]] =
+    observer
+      .leg(SearchLeg.Vector)(vectorStore.search(queryEmbedding, topK, filter))
+      .map(_.map(HybridFusion.fromVector))
 
   /**
    * Search with keyword matching only.
@@ -293,7 +314,17 @@ final class HybridSearcher private (
     topK: Int = 10,
     filter: Option[MetadataFilter] = None
   ): Result[Seq[HybridSearchResult]] =
-    keywordIndex.searchWithHighlights(queryText, topK, filter = filter).map(_.map(HybridFusion.fromKeyword))
+    keywordHits(queryText, topK, filter, SearchObserver.none)
+
+  private def keywordHits(
+    queryText: String,
+    topK: Int,
+    filter: Option[MetadataFilter],
+    observer: SearchObserver
+  ): Result[Seq[HybridSearchResult]] =
+    observer
+      .leg(SearchLeg.Keyword)(keywordIndex.searchWithHighlights(queryText, topK, filter = filter))
+      .map(_.map(HybridFusion.fromKeyword))
 
   /**
    * Search with Reciprocal Rank Fusion.
@@ -303,16 +334,21 @@ final class HybridSearcher private (
     queryText: String,
     topK: Int,
     k: Int,
-    filter: Option[MetadataFilter]
+    filter: Option[MetadataFilter],
+    observer: SearchObserver
   ): Result[Seq[HybridSearchResult]] =
     // Fetch more results than needed for better fusion
     HybridLegs
       .combine(
-        vectorStore.search(queryEmbedding, HybridFusion.candidates(topK), filter),
-        keywordIndex.searchWithHighlights(queryText, HybridFusion.candidates(topK), filter = filter),
+        observer.leg(SearchLeg.Vector)(vectorStore.search(queryEmbedding, HybridFusion.candidates(topK), filter)),
+        observer.leg(SearchLeg.Keyword)(
+          keywordIndex.searchWithHighlights(queryText, HybridFusion.candidates(topK), filter = filter)
+        ),
         legFailurePolicy
       )
-      .map { case (vectorResults, keywordResults) => HybridFusion.rrf(vectorResults, keywordResults, topK, k) }
+      .map { case (vectorResults, keywordResults) =>
+        observer.fusion(HybridFusion.rrf(vectorResults, keywordResults, topK, k))
+      }
 
   /**
    * Search with weighted score combination.
@@ -323,16 +359,19 @@ final class HybridSearcher private (
     topK: Int,
     vectorWeight: Double,
     keywordWeight: Double,
-    filter: Option[MetadataFilter]
+    filter: Option[MetadataFilter],
+    observer: SearchObserver
   ): Result[Seq[HybridSearchResult]] =
     HybridLegs
       .combine(
-        vectorStore.search(queryEmbedding, HybridFusion.candidates(topK), filter),
-        keywordIndex.searchWithHighlights(queryText, HybridFusion.candidates(topK), filter = filter),
+        observer.leg(SearchLeg.Vector)(vectorStore.search(queryEmbedding, HybridFusion.candidates(topK), filter)),
+        observer.leg(SearchLeg.Keyword)(
+          keywordIndex.searchWithHighlights(queryText, HybridFusion.candidates(topK), filter = filter)
+        ),
         legFailurePolicy
       )
       .map { case (vectorResults, keywordResults) =>
-        HybridFusion.weighted(vectorResults, keywordResults, topK, vectorWeight, keywordWeight)
+        observer.fusion(HybridFusion.weighted(vectorResults, keywordResults, topK, vectorWeight, keywordWeight))
       }
 
   /**

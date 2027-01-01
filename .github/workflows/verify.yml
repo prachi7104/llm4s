@@ -1,0 +1,56 @@
+# One small job: the specs the change touches, a format check, and four faults that the new spec must catch.
+name: verify
+on:
+  push:
+    branches: ['verify/**']
+permissions:
+  contents: read
+concurrency:
+  group: verify-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  search-observer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Not .github/actions/setup-build: it reads ci.yml, which this throwaway branch leaves out.
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: sbt/setup-sbt@9491e4c02f17d1c7117b88ca1d882a6eb61c1895 # v1.6.1
+      - run: mkdir -p ~/.config/sbt && echo --server >> ~/.config/sbt/sbtopts
+      - name: Affected specs
+        run: >-
+          sbt 'ragCore/scalafmtCheckAll'
+          'ragCore/testOnly org.llm4s.vectorstore.SearchObserverSpec org.llm4s.vectorstore.HybridSearcher*
+          org.llm4s.vectorstore.AsyncHybridSearcherSpec org.llm4s.vectorstore.RerankAndFusionRobustnessSpec
+          org.llm4s.rag.RAGLegFailurePolicySpec org.llm4s.rag.RefusedFilterSpec org.llm4s.rag.RAGWithMocksSpec
+          org.llm4s.rag.QueryMeterSpec'
+      - name: Faults the new spec must catch
+        run: |
+          D=modules/rag-core/src/main/scala/org/llm4s/vectorstore
+          fault() { # name, file, from, to
+            cp "$D/$2" /tmp/good
+            python3 - "$D/$2" "$3" "$4" <<'PY'
+          import sys
+          p, a, b = sys.argv[1:]
+          t = open(p).read()
+          assert a in t, a
+          open(p, 'w').write(t.replace(a, b, 1))
+          PY
+            sbt "ragCore/testOnly org.llm4s.vectorstore.SearchObserverSpec" > /tmp/out 2>&1 && r=MISSED || r=caught
+            grep -q "FAILED \*\*\*" /tmp/out || r="NO TEST FAILURE ($r)"
+            echo "$1: $r"; grep -m3 "FAILED \*\*\*" /tmp/out || tail -20 /tmp/out
+            cp /tmp/good "$D/$2"
+            [ "$r" = caught ]
+          }
+          ok=0
+          fault 'keyword leg counted as vector' HybridSearcher.scala 'observer.leg(SearchLeg.Keyword)(
+                    keywordIndex' 'observer.leg(SearchLeg.Vector)(
+                    keywordIndex' || ok=1
+          fault 'failed leg dropped' SearchObserver.scala 'legs += leg ->' 'if (outcome.toOption.exists(_.isRight)) legs += leg ->' || ok=1
+          fault 'fusion not observed' HybridSearcher.scala 'observer.fusion(HybridFusion.rrf(vectorResults, keywordResults, topK, k))' 'HybridFusion.rrf(vectorResults, keywordResults, topK, k)' || ok=1
+          fault 'exception wrapped' SearchObserver.scala 'outcome.get' 'outcome.fold(e => throw new RuntimeException(e), identity)' || ok=1
+          exit $ok
