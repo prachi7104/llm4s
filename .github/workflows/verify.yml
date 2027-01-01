@@ -1,0 +1,82 @@
+# zio-schema for structured output and typed tools (llm4s/llm4s#4513), final checks. Throwaway: never part of the contribution.
+name: verify-zio-schema
+on:
+  push:
+    branches: ['verify/zio-schema']
+permissions:
+  contents: read
+concurrency:
+  group: verify-zio-schema
+  cancel-in-progress: true
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-build
+      - name: The module, with its coverage floor, and the modules it touches
+        run: |
+          set -o pipefail
+          scripts/retry-on-transient-network.sh sbt --client "zioSchema/test; schemaDerivation/test; schemaIron/test" 2>&1 | tee test.log
+          sbt --client "coverage; zioSchema/test; zioSchema/coverageReport" 2>&1 | tee coverage.log
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: tests
+          path: |
+            test.log
+            coverage.log
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/setup-build
+      - name: Every check, each reported on its own
+        run: |
+          check() { if "$@" > one.log 2>&1; then echo "PASS $*"; else echo "FAIL $*"; cat one.log; fi >> checks.log; cat one.log >> all.log; }
+          for s in check-doc-versions check-doc-nav-order check-doc-front-matter check-config-keys check-support-table \
+                   check-doc-seo check-llms-txt test-ci-changes check-tier-drift; do check "scripts/$s.sh"; done
+          check scripts/check-cited-issues.sh --offline
+          check scripts/changelog-fragments.sh check
+          check scripts/retry-on-transient-network.sh sbt --client "dumpBuildModel target/build-model.json"
+          for s in check-doc-support check-modules-catalogue check-samples-catalogue check-coverage-legs \
+                   check-platform-tests check-performance-tests check-docs-tests; do
+            check "scripts/$s.sh" --model target/build-model.json
+          done
+          check scripts/test-check-coverage-legs.sh target/build-model.json
+          check sbt --client "scalafmtCheckAll; scalafmtSbtCheck"
+          check sbt --client compile
+          check sbt --client "scalafixAll --check"
+          for t in coveragePolicyCheck publishedArtifactsCheck bomCheck javadocJarCheck pomMetadataCheck \
+                   mimaReportBinaryIssues docsSourcesCheck frozenDependencyCheck licenseCheck stabilityTierCheck \
+                   generateCompatibilityMatrix generateCiGraph generateModulesCatalogue; do
+            check sbt --client "$t"
+          done
+          git diff > generated.patch
+          git diff --stat
+          check git diff --exit-code
+          grep -E '^(PASS|FAIL)' checks.log
+          ! grep -q '^FAIL' checks.log
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: checks
+          path: |
+            checks.log
+            all.log
+            generated.patch
+  scaladoc:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-build
+      - name: The site's API pages, without a warning
+        run: |
+          set -o pipefail
+          scripts/retry-on-transient-network.sh sbt docs/doc 2>&1 | tee scaladoc.log
+          scripts/check-scaladoc-warnings.sh scaladoc.log
