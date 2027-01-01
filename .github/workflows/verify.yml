@@ -1,0 +1,15 @@
+name: verify
+on: { push: { branches: ['verify/**'] } }
+permissions: { contents: read }
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix: { dir: [plain, purpose, spark], scala: ['2.13.16', '2.13.18'] }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: VirtusLab/scala-cli-setup@v1
+      - run: |
+          scala-cli run ${{ matrix.dir }} --scala ${{ matrix.scala }} --main-class Probe 2>&1 | tee out.txt
+          grep -q "RESULT .*\(Right\|Some(\(List\|Vector\|ArraySeq\|WrappedArray\)\)" out.txt
