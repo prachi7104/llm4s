@@ -127,7 +127,7 @@ def enrich(reviews: Iterator[Review]): Iterator[EnrichedReview] =
       finally client.close()
   }
 
-val enriched = reviews.mapPartitions(enrich)
+val enriched = reviews.mapPartitions(enrich).persist()
 ```
 
 ### Client lifecycle
@@ -147,6 +147,17 @@ val enriched = reviews.mapPartitions(enrich)
 row or a provider outage does not fail the stage and lose the partition's other rows; filter or retry those rows
 afterwards. Throwing instead would make Spark retry the whole task (`spark.task.maxFailures`, 4 by default),
 repeating every successful call in the partition.
+
+### Repeated calls
+
+Spark runs `mapPartitions` again for each action on its result, and that calls the model again for every row. The
+example uses its result three times, in `show`, `filter(...).count()` and `count()`. Without `persist()` it sends 15
+requests for its 4 rows, with it 5: one for each row, and a second attempt for the row that fails.
+
+- **For a real job, write the answers to a table first** and read them back for everything that follows.
+- **`persist()` is enough for a small result.** It is a cache: if an executor is lost, Spark computes its partitions, and
+  asks the model, again.
+- **A task that Spark repeats also repeats its calls**, after a failure or with `spark.speculation`.
 
 ### Concurrency and rate limits
 
@@ -197,5 +208,7 @@ output, on Spark 4.0.1:
 
 4 rows, 1 with an error
 ```
+
+`scala-cli test .` runs it the same way and counts the requests.
 
 Without `--fake`, the job calls the provider your `application.conf` names in `llm4s.defaultProvider`.

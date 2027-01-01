@@ -6,6 +6,7 @@
 //> using dep org.apache.spark:spark-sql_2.13:4.0.1
 //> using dep org.llm4s:llm4s-core_3:1.1.0
 //> using dep org.llm4s:llm4s-ollama_3:1.1.0
+//> using test.dep org.scalameta::munit:1.3.6
 //> using javaOpt --add-opens=java.base/sun.nio.ch=ALL-UNNAMED
 //> using javaOpt --add-opens=java.base/java.lang=ALL-UNNAMED
 //> using javaOpt --add-opens=java.base/java.util=ALL-UNNAMED

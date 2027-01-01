@@ -80,7 +80,9 @@ object EnrichReviews {
         Review(4, "Fast delivery, works as described")
       ).toDS().repartition(2)
 
-      val enriched = reviews.mapPartitions(enrich).orderBy("id")
+      // `show` and the two counts are three actions. Without `persist`, each of them would call the model again for
+      // every row.
+      val enriched = reviews.mapPartitions(enrich).persist().orderBy("id")
       enriched.show(truncate = false)
       val failed = enriched.filter($"error".isNotNull).count()
       println(s"${enriched.count()} rows, $failed with an error")

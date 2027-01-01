@@ -1,5 +1,6 @@
 import java.net.InetSocketAddress
 import java.nio.charset.StandardCharsets
+import java.util.concurrent.atomic.AtomicInteger
 
 import com.sun.net.httpserver.{HttpExchange, HttpServer}
 
@@ -12,11 +13,15 @@ object FakeOllama {
 
   private val LastUserContent = "(?s).*\"content\":\"((?:[^\"\\\\]|\\\\.)*)\"\\}\\].*".r
 
+  /** How many requests were answered, failures included. */
+  val requests = new AtomicInteger
+
   def start(): HttpServer = {
     val server = HttpServer.create(new InetSocketAddress("localhost", 0), 0)
     server.createContext(
       "/",
       (exchange: HttpExchange) => {
+        requests.incrementAndGet()
         val request = new String(exchange.getRequestBody.readAllBytes(), StandardCharsets.UTF_8)
         val prompt  = request match {
           case LastUserContent(content) => content.split("\\\\n").last

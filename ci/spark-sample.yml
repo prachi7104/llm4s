@@ -1,0 +1,62 @@
+name: Spark sample
+
+# Tests the Spark sample (modules/samples/spark, docs/guide/spark.md) against the llm4s release it pins: the job runs
+# in Spark's local mode with its own fake Ollama, so no API key and no network beyond Maven Central. sbt never builds
+# the sample, so without this a Spark or llm4s release it no longer works with goes unnoticed until a reader copies
+# it. It needs the network, so it runs weekly and when the sample changes, not on every pull request.
+
+on:
+  schedule:
+    - cron: "27 5 * * 1"  # 05:27 UTC every Monday
+  push:
+    branches: [main]
+    paths:
+      - modules/samples/spark/**
+      - .github/workflows/spark-sample.yml
+  pull_request:
+    paths:
+      - modules/samples/spark/**
+      - .github/workflows/spark-sample.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  spark:
+    name: Test the Spark sample in local mode
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Java
+        id: setup-java
+        continue-on-error: true
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: 'temurin'
+          java-version: 21
+          problem-matcher: true
+
+      - name: Wait before retrying Java setup
+        if: steps.setup-java.outcome == 'failure'
+        run: sleep 20
+
+      - name: Retry Java setup
+        if: steps.setup-java.outcome == 'failure'
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: 'temurin'
+          java-version: 21
+          problem-matcher: true
+      - uses: VirtusLab/scala-cli-setup@0b57d2d7e6e84c3210bdd617e0b4267a67b6c8a5 # v1.20.0
+
+      - name: Run the sample's test
+        working-directory: modules/samples/spark
+        run: scala-cli test . --server=false
